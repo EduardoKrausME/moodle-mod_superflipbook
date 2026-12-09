@@ -38,6 +38,26 @@ final class mcp_pdf_service {
     public const MAX_FILES = 30;
 
     /**
+     * Require exactly one complete input mode. Older MCP versions remain usable with Base64.
+     * @param array $arguments Tool arguments.
+     * @return bool Whether this is a sealed upload.
+     */
+    public static function uses_upload(array $arguments): bool {
+        $legacy = isset($arguments['filename'], $arguments['file_base64']);
+        $reference = isset($arguments['upload_id'], $arguments['file_sha256']);
+        if ($reference && !isset($arguments['filename']) && !isset($arguments['file_base64'])) {
+            if (!class_exists(\local_mcp\upload\manager::class)) {
+                throw new api_exception('segmented_upload_unavailable', 409, 'Upgrade local_mcp to use segmented uploads.');
+            }
+            return true;
+        }
+        if ($legacy && !isset($arguments['upload_id']) && !isset($arguments['file_sha256'])) {
+            return false;
+        }
+        throw new api_exception('invalid_upload_source', 400, 'Provide filename and file_base64 OR upload_id and file_sha256.');
+    }
+
+    /**
      * Validate PDF extension, Base64 size and file signature.
      *
      * @param string $filename PDF filename.
@@ -180,8 +200,39 @@ final class mcp_pdf_service {
     public static function append_pdf(
         int $cmid, string $filename, string $encoded, string $expectedhash, int $userid
     ): array {
-        global $DB;
         [$filename, $bytes] = self::validate_pdf($filename, $encoded);
+        return self::append_file($cmid, $filename, $expectedhash, $userid,
+            static function (array $record) use ($bytes): \stored_file {
+                return get_file_storage()->create_file_from_string($record, $bytes);
+            });
+    }
+
+    /**
+     * Append an already validated private PDF without loading its full contents.
+     * @param int $cmid Course module ID.
+     * @param \stored_file $file Sealed file.
+     * @param string $expectedhash Optimistic concurrency token.
+     * @param int $userid Acting user.
+     * @return array
+     */
+    public static function append_stored_pdf(int $cmid, \stored_file $file, string $expectedhash, int $userid): array {
+        return self::append_file($cmid, $file->get_filename(), $expectedhash, $userid,
+            static function (array $record) use ($file): \stored_file {
+                return get_file_storage()->create_file_from_storedfile($record, $file);
+            });
+    }
+
+    /**
+     * Common append-only operation under the existing activity lock.
+     * @param int $cmid Course module ID.
+     * @param string $filename Validated filename.
+     * @param string $expectedhash Optimistic concurrency token.
+     * @param int $userid Acting user.
+     * @param callable $store File API writer.
+     * @return array
+     */
+    private static function append_file(int $cmid, string $filename, string $expectedhash, int $userid, callable $store): array {
+        global $DB;
         $factory = \core\lock\lock_config::get_lock_factory("mod_superflipbook");
         $lock = $factory->get_lock("mcp_pdf_" . $cmid, 10);
         if (!$lock) {
@@ -193,7 +244,7 @@ final class mcp_pdf_service {
             $sortorder = self::check_append_constraints($context, $filename);
             $cm = get_coursemodule_from_id("superflipbook", $cmid, 0, false, MUST_EXIST);
             $activity = $DB->get_record("superflipbook", ["id" => $cm->instance], "id, revision", MUST_EXIST);
-            $file = get_file_storage()->create_file_from_string([
+            $file = $store([
                 "contextid" => $context->id,
                 "component" => "mod_superflipbook",
                 "filearea" => "content",
@@ -205,7 +256,7 @@ final class mcp_pdf_service {
                 "author" => fullname(core_user::get_user($userid)),
                 "sortorder" => $sortorder,
                 "license" => "allrightsreserved",
-            ], $bytes);
+            ]);
             $DB->set_field("superflipbook", "timemodified", time(), ["id" => $activity->id]);
             return [
                 "cmid" => $cmid,

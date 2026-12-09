@@ -65,6 +65,17 @@ final class mcp_pdf_service_test extends advanced_testcase {
     }
 
     /**
+     * Legacy and segmented sources must never be mixed.
+     */
+    public function test_upload_source_is_exclusive(): void {
+        $this->require_mcp();
+        $this->assertFalse(mcp_pdf_service::uses_upload(['filename' => 'test.pdf', 'file_base64' => 'YQ==']));
+        $this->expectException(api_exception::class);
+        mcp_pdf_service::uses_upload(['filename' => 'test.pdf', 'file_base64' => 'YQ==',
+            'upload_id' => str_repeat('a', 48), 'file_sha256' => str_repeat('a', 64)]);
+    }
+
+    /**
      * Adding a second document must retain the first file and reading revision.
      */
     public function test_append_preserves_first_document_and_revision(): void {

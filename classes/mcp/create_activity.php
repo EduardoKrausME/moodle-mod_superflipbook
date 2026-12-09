@@ -25,6 +25,8 @@
 namespace mod_superflipbook\mcp;
 
 use local_mcp\security\authenticated_identity;
+use local_mcp\upload\manager;
+use local_mcp\exception\api_exception;
 use local_mcp\write\tool\activity_create_base;
 use mod_superflipbook\local\mcp_pdf_service;
 use stdClass;
@@ -52,7 +54,10 @@ final class create_activity extends activity_create_base {
             "filename" => ["type" => "string", "minLength" => 5, "maxLength" => 255,
                 "description" => "Safe .pdf filename without directory components."],
             "file_base64" => ["type" => "string", "minLength" => 1,
-                "description" => "Base64 PDF bytes or data:application/pdf;base64,...; maximum decoded size 40 MiB."],
+                "description" => "Legacy Base64 PDF bytes; maximum decoded size 40 MiB."],
+            "upload_id" => ["type" => "string", "pattern" => "^[a-f0-9]{48}$",
+                "description" => "Reference returned by mcp_upload_finalize; preferred for large files."],
+            "file_sha256" => ["type" => "string", "pattern" => "^[a-f0-9]{64}$"],
         ];
     }
 
@@ -62,7 +67,7 @@ final class create_activity extends activity_create_base {
      * @return array
      */
     protected function extra_required(): array {
-        return ["filename", "file_base64"];
+        return [];
     }
 
     /**
@@ -92,11 +97,46 @@ final class create_activity extends activity_create_base {
      */
     public function preview(array $arguments, authenticated_identity $identity): array {
         $result = parent::preview($arguments, $identity);
+        if (mcp_pdf_service::uses_upload($arguments)) {
+            return array_merge($result, manager::preview($arguments, $identity, 'mod_superflipbook:create_activity'));
+        }
         [, $bytes] = mcp_pdf_service::validate_pdf($arguments["filename"], $arguments["file_base64"]);
         $result["file_size_bytes"] = strlen($bytes);
         $result["file_sha256"] = hash("sha256", $bytes);
         unset($result["upload_bytes_estimate"]);
         return $result;
+    }
+
+    /**
+     * Publish a sealed reference once, without resending bytes.
+     * @param array $arguments Confirmed tool arguments.
+     * @param authenticated_identity $identity Acting identity.
+     * @return array
+     */
+    public function execute(array $arguments, authenticated_identity $identity): array {
+        if (!mcp_pdf_service::uses_upload($arguments)) {
+            return parent::execute($arguments, $identity);
+        }
+        return manager::publish($arguments, $identity, 'mod_superflipbook:create_activity',
+            function (\stored_file $file) use ($arguments, $identity): array {
+                $draft = manager::draft($file, $identity->userid);
+                try {
+                    $result = parent::execute($arguments + ['_verified_draft' => $draft], $identity);
+                    $context = \context_module::instance($result['cmid'], MUST_EXIST);
+                    $published = get_file_storage()->get_file(
+                        $context->id, 'mod_superflipbook', 'content', 0, '/', $file->get_filename()
+                    );
+                    if (!$published || $published->get_filesize() !== $file->get_filesize() ||
+                            $published->get_contenthash() !== $file->get_contenthash()) {
+                        throw new api_exception('published_pdf_integrity_error', 409);
+                    }
+                    return $result + ['file_sha256' => $arguments['file_sha256'], 'filename' => $file->get_filename()];
+                } finally {
+                    get_file_storage()->delete_area_files(
+                        \context_user::instance($identity->userid)->id, 'user', 'draft', $draft
+                    );
+                }
+            });
     }
 
     /**
@@ -108,7 +148,7 @@ final class create_activity extends activity_create_base {
      * @return void
      */
     protected function configure(stdClass $info, array $arguments, authenticated_identity $identity): void {
-        $info->pdf = mcp_pdf_service::create_draft_pdf(
+        $info->pdf = $arguments['_verified_draft'] ?? mcp_pdf_service::create_draft_pdf(
             $arguments["filename"], $arguments["file_base64"], $identity->userid
         );
         $info->minpercentage = 100;

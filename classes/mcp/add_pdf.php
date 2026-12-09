@@ -27,6 +27,7 @@ namespace mod_superflipbook\mcp;
 use context;
 use context_module;
 use local_mcp\security\authenticated_identity;
+use local_mcp\upload\manager;
 use local_mcp\write\tool\base_tool;
 use mod_superflipbook\local\mcp_pdf_service;
 
@@ -80,10 +81,12 @@ final class add_pdf extends base_tool {
             "cmid" => ["type" => "integer", "minimum" => 1],
             "filename" => ["type" => "string", "minLength" => 5, "maxLength" => 255],
             "file_base64" => ["type" => "string", "minLength" => 1,
-                "description" => "Base64 PDF bytes or data URI, max 40 MiB decoded."],
+                "description" => "Legacy Base64 PDF bytes, max 40 MiB decoded."],
+            "upload_id" => ["type" => "string", "pattern" => "^[a-f0-9]{48}$"],
+            "file_sha256" => ["type" => "string", "pattern" => "^[a-f0-9]{64}$"],
             "expected_state_hash" => ["type" => "string", "pattern" => "^[a-f0-9]{64}$",
                 "description" => "Get this from superflipbook_list_pdfs immediately before appending."],
-        ], ["cmid", "filename", "file_base64", "expected_state_hash"]);
+        ], ["cmid", "expected_state_hash"]);
     }
 
     /**
@@ -107,16 +110,24 @@ final class add_pdf extends base_tool {
     public function preview(array $arguments, authenticated_identity $identity): array {
         $context = $this->resolve_context($arguments);
         mcp_pdf_service::check_expected_state((int)$arguments["cmid"], $arguments["expected_state_hash"]);
-        [$filename, $bytes] = mcp_pdf_service::validate_pdf(
-            $arguments["filename"], $arguments["file_base64"]
-        );
+        if (mcp_pdf_service::uses_upload($arguments)) {
+            $cm = get_coursemodule_from_id("superflipbook", (int)$arguments["cmid"], 0, false, MUST_EXIST);
+            $metadata = manager::preview($arguments + ['courseid' => (int)$cm->course], $identity, 'mod_superflipbook:add_pdf');
+            $filename = $metadata['filename'];
+            $size = $metadata['file_size_bytes'];
+            $sha256 = $metadata['file_sha256'];
+        } else {
+            [$filename, $bytes] = mcp_pdf_service::validate_pdf($arguments["filename"], $arguments["file_base64"]);
+            $size = strlen($bytes);
+            $sha256 = hash("sha256", $bytes);
+        }
         mcp_pdf_service::check_append_constraints($context, $filename);
         return [
             "operation" => $this->get_name(),
             "cmid" => (int)$arguments["cmid"],
             "filename" => $filename,
-            "size_bytes" => strlen($bytes),
-            "sha256" => hash("sha256", $bytes),
+            "size_bytes" => $size,
+            "sha256" => $sha256,
             "documents_before" => count(mcp_pdf_service::pdf_files($context)),
             "documents_after" => count(mcp_pdf_service::pdf_files($context)) + 1,
             "tracked_document_unchanged" => true,
@@ -131,6 +142,15 @@ final class add_pdf extends base_tool {
      * @return array
      */
     public function execute(array $arguments, authenticated_identity $identity): array {
+        if (mcp_pdf_service::uses_upload($arguments)) {
+            $cm = get_coursemodule_from_id("superflipbook", (int)$arguments["cmid"], 0, false, MUST_EXIST);
+            return manager::publish($arguments + ['courseid' => (int)$cm->course], $identity, 'mod_superflipbook:add_pdf',
+                static function (\stored_file $file) use ($arguments, $identity): array {
+                    return mcp_pdf_service::append_stored_pdf(
+                        (int)$arguments['cmid'], $file, $arguments['expected_state_hash'], $identity->userid
+                    ) + ['file_sha256' => $arguments['file_sha256']];
+                });
+        }
         return mcp_pdf_service::append_pdf(
             (int)$arguments["cmid"], $arguments["filename"],
             $arguments["file_base64"], $arguments["expected_state_hash"], $identity->userid
