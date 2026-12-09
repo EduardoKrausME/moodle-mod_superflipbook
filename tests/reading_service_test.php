@@ -24,7 +24,6 @@
 
 namespace mod_superflipbook;
 
-
 use advanced_testcase;
 use invalid_parameter_exception;
 use mod_superflipbook\local\reading_service;

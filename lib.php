@@ -24,7 +24,6 @@
 
 use mod_superflipbook\local\reading_service;
 
-
 /**
  * Features supported by the activity.
  *

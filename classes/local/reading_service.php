@@ -24,7 +24,6 @@
 
 namespace mod_superflipbook\local;
 
-
 use completion_info;
 use context_module;
 use core\message\message;

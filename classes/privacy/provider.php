@@ -24,7 +24,6 @@
 
 namespace mod_superflipbook\privacy;
 
-
 use context;
 use core_privacy\local\metadata\collection;
 use core_privacy\local\request\approved_contextlist;

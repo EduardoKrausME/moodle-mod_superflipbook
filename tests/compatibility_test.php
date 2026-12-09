@@ -51,6 +51,7 @@ final class compatibility_test extends advanced_testcase {
      */
     public function test_reading_completion_rule(): void {
         global $CFG;
+        require_once($CFG->libdir . '/completionlib.php');
         require_once($CFG->dirroot . '/mod/superflipbook/mod_form.php');
         $form = (new ReflectionClass(mod_superflipbook_mod_form::class))->newInstanceWithoutConstructor();
         $this->assertTrue($form->completion_rule_enabled(['completionreading' => 1]));
