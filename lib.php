@@ -32,6 +32,10 @@ use mod_superflipbook\local\reading_service;
  * @return mixed
  */
 function superflipbook_supports($feature) {
+    // Moodle 4.x introduced the activity chooser purpose; older versions have no such constants.
+    if (defined('FEATURE_MOD_PURPOSE') && $feature === FEATURE_MOD_PURPOSE) {
+        return MOD_PURPOSE_CONTENT;
+    }
     switch ($feature) {
         case FEATURE_MOD_INTRO:
         case FEATURE_SHOW_DESCRIPTION:
@@ -44,8 +48,6 @@ function superflipbook_supports($feature) {
             return true;
         case FEATURE_MOD_ARCHETYPE:
             return MOD_ARCHETYPE_RESOURCE;
-        case FEATURE_MOD_PURPOSE:
-            return MOD_PURPOSE_CONTENT;
         default:
             return null;
     }

@@ -108,17 +108,41 @@ class mod_superflipbook_mod_form extends moodleform_mod {
      */
     public function add_completion_rules() {
         $mform = $this->_form;
-        $mform->addElement('advcheckbox', 'completionreading' . $this->get_suffix(),
-            get_string('completionreading', 'mod_superflipbook'));
-        $mform->setDefault('completionreading' . $this->get_suffix(), 1);
-        return ['completionreading' . $this->get_suffix()];
+        $field = 'completionreading' . $this->completion_field_suffix();
+        $mform->addElement('advcheckbox', $field, get_string('completionreading', 'mod_superflipbook'));
+        $mform->setDefault($field, 1);
+        return [$field];
     }
 
     /**
      * Whether the reading condition is enabled for this activity.
      */
     public function completion_rule_enabled($data) {
-        return !empty($data['completionreading' . $this->get_suffix()]);
+        return !empty($data['completionreading' . $this->completion_field_suffix()]);
+    }
+
+    /**
+     * Completion form fields are unsuffixed in Moodle 3.11 and 4.0.
+     * @return string
+     */
+    private function completion_field_suffix(): string {
+        return method_exists($this, 'get_suffix') ? $this->get_suffix() : '';
+    }
+
+    /**
+     * Clear inactive reading rules when automatic completion is turned off.
+     * @param stdClass $data Submitted form data.
+     */
+    public function data_postprocessing($data) {
+        parent::data_postprocessing($data);
+        if (!empty($data->completionunlocked)) {
+            $suffix = $this->completion_field_suffix();
+            $field = 'completionreading' . $suffix;
+            $completion = 'completion' . $suffix;
+            if (empty($data->$field) || (int)($data->$completion ?? 0) !== COMPLETION_TRACKING_AUTOMATIC) {
+                $data->$field = 0;
+            }
+        }
     }
 
     /**

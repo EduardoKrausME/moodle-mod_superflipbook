@@ -23,8 +23,8 @@
  */
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version = 2026102900;
+$plugin->version = 2026120900;
 $plugin->release = '1.0.6';
-$plugin->requires = 2022112800;
+$plugin->requires = 2021051700;
 $plugin->component = 'mod_superflipbook';
 $plugin->maturity = MATURITY_STABLE;

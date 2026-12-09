@@ -6,6 +6,15 @@ in Moodle's own file storage, and generated covers are saved so they do not need
 
 [Plugin page](https://eduardokraus.com/marketplace-plugins/plugin/mod_superflipbook) · [Source code](https://github.com/EduardoKrausME/moodle-mod_superflipbook) · [Issues](https://github.com/EduardoKrausME/moodle-mod_superflipbook/issues)
 
+## Moodle compatibility
+
+The minimum Moodle version is 3.11 (build 2021051700), including PHP 7.3-compatible plugin code.
+The CI matrix includes Moodle 3.11 and 4.0 on PHP 7.4, Moodle 4.5 on PHP 8.1 and Moodle 5.3 on PHP 8.3,
+with MariaDB and PostgreSQL. Use the PHP version supported by your Moodle release.
+
+Moodle 3.11 and 4.0 are end-of-life and no longer receive security fixes from Moodle HQ.
+The optional MCP integration requires a compatible release of local_mcp; the PDF reader does not depend on it.
+
 ## What is available
 
 ### PDF gallery and reader
